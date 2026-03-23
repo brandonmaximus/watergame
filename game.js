@@ -12,6 +12,34 @@ const game = {
     lastSpawnTime: 0,
     animationId: null,
     spawnIntervalId: null,
+    difficulty: 'normal',
+    achievedMilestones: [],
+    difficultySettings: {
+        easy: {
+            goodPoints: 15,
+            badPoints: -10,
+            dropSpeed: 1.5,
+            spawnRate: 1200,
+            maxDropSpeed: 3,
+            minSpawnRate: 600
+        },
+        normal: {
+            goodPoints: 10,
+            badPoints: -20,
+            dropSpeed: 2,
+            spawnRate: 1000,
+            maxDropSpeed: 5,
+            minSpawnRate: 400
+        },
+        hard: {
+            goodPoints: 10,
+            badPoints: -30,
+            dropSpeed: 2.5,
+            spawnRate: 800,
+            maxDropSpeed: 6,
+            minSpawnRate: 300
+        }
+    },
     bucket: {
         x: 0,
         y: 0,
@@ -20,6 +48,17 @@ const game = {
         element: null
     }
 };
+
+// Milestone messages array
+const milestones = [
+    { score: 50, message: '🔥 You\'re on a roll!' },
+    { score: 100, message: '⭐ Century! Fantastic!' },
+    { score: 200, message: '🚀 You\'re unstoppable!' },
+    { score: 300, message: '👑 Legendary performance!' },
+    { score: 500, message: '🌟 Master collector!' },
+    { score: 750, message: '💎 Elite status!' },
+    { score: 1000, message: '🏆 ULTIMATE CHAMPION!' }
+];
 
 // DOM elements
 const gameArea = document.getElementById('game-area');
@@ -36,11 +75,18 @@ const gameOverTitle = document.getElementById('game-over-title');
 const finalScoreElement = document.getElementById('final-score');
 const gameOverHighScoreElement = document.getElementById('game-over-high-score');
 const playAgainBtn = document.getElementById('play-again-btn');
+const difficultyScreen = document.getElementById('difficulty-screen');
+const difficultyButtons = document.querySelectorAll('.btn-difficulty');
 
 // Initialize game
 function init() {
     // Load high score from localStorage
     loadHighScore();
+    
+    // Add difficulty selection listeners
+    difficultyButtons.forEach(btn => {
+        btn.addEventListener('click', selectDifficulty);
+    });
     
     startBtn.addEventListener('click', startGame);
     pauseBtn.addEventListener('click', togglePause);
@@ -55,6 +101,9 @@ function init() {
     gameArea.addEventListener('mouseenter', showBucket);
     gameArea.addEventListener('mouseleave', hideBucket);
     
+    // Show difficulty selection screen on load
+    showDifficultySelection();
+    
     updateUI();
 }
 
@@ -64,6 +113,32 @@ function loadHighScore() {
     if (savedHighScore !== null) {
         game.highScore = parseInt(savedHighScore, 10);
     }
+}
+
+// Show difficulty selection screen
+function showDifficultySelection() {
+    difficultyScreen.classList.remove('hidden');
+    // Reset active state
+    difficultyButtons.forEach(btn => btn.classList.remove('active'));
+    // Set normal as default
+    document.querySelector('[data-difficulty="normal"]').classList.add('active');
+}
+
+// Select difficulty
+function selectDifficulty(e) {
+    const selectedDifficulty = e.target.closest('.btn-difficulty').dataset.difficulty;
+    game.difficulty = selectedDifficulty;
+    
+    // Update UI to show selection
+    difficultyButtons.forEach(btn => btn.classList.remove('active'));
+    e.target.closest('.btn-difficulty').classList.add('active');
+    
+    // Hide difficulty screen and enable start
+    setTimeout(() => {
+        difficultyScreen.classList.add('hidden');
+        startBtn.disabled = false;
+        startBtn.focus();
+    }, 200);
 }
 
 // Save high score to localStorage
@@ -110,6 +185,11 @@ function hideBucket() {
 function startGame() {
     if (game.isRunning) return;
     
+    // Apply difficulty settings
+    const settings = game.difficultySettings[game.difficulty];
+    game.dropSpeed = settings.dropSpeed;
+    game.spawnRate = settings.spawnRate;
+    
     game.isRunning = true;
     game.isPaused = false;
     startBtn.disabled = true;
@@ -155,6 +235,7 @@ function restartGame() {
     game.isRunning = false;
     game.isPaused = false;
     game.dropSpeed = 2;
+    game.achievedMilestones = [];
     
     // Clear intervals
     if (game.spawnIntervalId) {
@@ -170,10 +251,10 @@ function restartGame() {
     pauseBtn.textContent = 'Pause';
     gameOverScreen.classList.add('hidden');
     
-    updateUI();
+    // Show difficulty selection
+    showDifficultySelection();
     
-    // Start immediately
-    startGame();
+    updateUI();
 }
 
 // Spawn a new drop
@@ -237,19 +318,19 @@ function collectDrop(drop) {
     if (!game.isRunning || game.isPaused || drop.collected) return;
     
     drop.collected = true;
-    const index = game.drops.indexOf(drop);
+    const settings = game.difficultySettings[game.difficulty];
     
     // Add collecting animation
     drop.element.classList.add('collecting');
     
     if (drop.type === 'good') {
-        game.score += 10;
-        showFeedback('💧 +10', 'good');
+        game.score += settings.goodPoints;
+        showFeedback(`💧 +${settings.goodPoints}`, 'good');
         playSound('collect');
     } else {
-        game.score -= 20;
+        game.score += settings.badPoints;
         game.lives--;
-        showFeedback('☠️ -20', 'bad');
+        showFeedback(`☠️ ${settings.badPoints}`, 'bad');
         playSound('bad');
         
         if (game.lives <= 0) {
@@ -328,10 +409,12 @@ function gameLoop() {
 
 // Increase difficulty
 function increaseDifficulty() {
-    if (game.dropSpeed < 5) {
+    const settings = game.difficultySettings[game.difficulty];
+    
+    if (game.dropSpeed < settings.maxDropSpeed) {
         game.dropSpeed += 0.1;
     }
-    if (game.spawnRate > 400) {
+    if (game.spawnRate > settings.minSpawnRate) {
         game.spawnRate -= 50;
         clearInterval(game.spawnIntervalId);
         game.spawnIntervalId = setInterval(spawnDrop, game.spawnRate);
@@ -343,9 +426,23 @@ function showFeedback(message, type) {
     feedbackElement.textContent = message;
     feedbackElement.className = `feedback ${type} show`;
     
+    // Milestones display longer
+    const displayDuration = (type === 'milestone') ? 2500 : 800;
+    
     setTimeout(() => {
         feedbackElement.classList.remove('show');
-    }, 800);
+    }, displayDuration);
+}
+
+// Check and display milestones
+function checkMilestones() {
+    for (const milestone of milestones) {
+        // Check if score reached this milestone and hasn't been achieved yet
+        if (game.score >= milestone.score && !game.achievedMilestones.includes(milestone.score)) {
+            game.achievedMilestones.push(milestone.score);
+            showFeedback(milestone.message, 'milestone');
+        }
+    }
 }
 
 // Play sound (visual feedback only - no actual audio)
@@ -354,11 +451,23 @@ function playSound(type) {
     // For now, just visual feedback
 }
 
+// Play game over audio
+function playGameOverAudio() {
+    const audio = new Audio('alphix-game-over-417465.mp3');
+    audio.volume = 0.7; // Set volume to 70%
+    audio.play().catch(err => {
+        console.log('Audio playback failed:', err);
+    });
+}
+
 // Update UI
 function updateUI() {
     scoreElement.textContent = game.score;
     highScoreElement.textContent = game.highScore;
     missedElement.textContent = game.missed;
+    
+    // Check for milestone achievements
+    checkMilestones();
     
     // Update lives display
     let heartsDisplay = '';
@@ -383,6 +492,9 @@ function endGame() {
     if (game.animationId) {
         cancelAnimationFrame(game.animationId);
     }
+    
+    // Play game over audio
+    playGameOverAudio();
     
     // Check for new high score
     let isNewHighScore = false;
